@@ -70,8 +70,8 @@ Drop your own `.md` / `.txt` files into `sample_docs/` (any folder structure, th
 ## A few things worth knowing
 
 - **Volumes aren't Delta** — there's no built-in file versioning. Keep Git (or cloud object versioning) as the source of truth for the docs themselves.
-- **Embeddings cost tokens.** This demo embeds ~150 small chunks, which is tiny, but it's pay-per-token Foundation Model usage.
-- **Vector Search endpoints are billed compute** and take a few minutes to come online. That's why the index step is off by default.
+- **Embeddings cost tokens.** This demo embeds ~66 small chunks, which is tiny, but it's pay-per-token Foundation Model usage.
+- **Vector Search endpoints are billed, always-on compute** and take a few minutes to provision. That's why step 10 shows the index code as a reference rather than spinning one up for you.
 - **`.md` and `.txt` are read as plain text.** For PDFs, Word docs, and slide decks you'd add a parse step with [`ai_parse_document`](https://docs.databricks.com/aws/en/sql/language-manual/functions/ai_parse_document) (it handles PDF, DOC/DOCX, PPT/PPTX and images, up to 100 MB / 500 pages, not Excel).
 
 ## Where to go next
