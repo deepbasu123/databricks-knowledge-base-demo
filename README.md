@@ -17,7 +17,8 @@ This is a self-contained demo. Clone it, run one notebook, and you'll have a wor
 | **Search** | Cosine-similarity semantic search (shown in NumPy so you can see it) |
 | **RAG** | A chat model answers questions using the retrieved docs, with citations |
 | **Governance** | Permissions (`READ/WRITE VOLUME`) and audit via `system.access.audit` |
-| **Production** | Optional Mosaic AI Vector Search index + pointers to Knowledge Assistant |
+| **Knowledge Assistant** | Steps to point Agent Bricks Knowledge Assistant at the same Volume, plus a runnable cell to query the built assistant endpoint |
+| **Production** | Mosaic AI Vector Search index reference code + the Agent Framework path |
 
 The sample docs are for a fictional "Acme Corporation" (IT support, HR, Engineering, Product, Security), so the semantic search has genuinely different topics to tell apart.
 
@@ -43,10 +44,11 @@ No libraries to install, no API keys, no external services.
    - `volume` – created if it doesn't exist (default `raw_docs`)
    - `embedding_endpoint` – default `databricks-gte-large-en`
    - `chat_endpoint` – default `databricks-claude-opus-4-8` (change to any chat endpoint you have, e.g. `databricks-meta-llama-3-3-70b-instruct`; the notebook auto-falls back to an available one if the default isn't in your workspace)
+   - `knowledge_assistant_endpoint` – optional; leave blank, or paste the serving-endpoint name of an Agent Bricks Knowledge Assistant to query it live in step 10a
 
 4. **Run all.** It takes a couple of minutes. Everything is created under `<catalog>.<schema>` and can be removed with the cleanup cell at the end.
 
-The notebook runs end to end with no library installs. Step 10 shows the production path (Mosaic AI Vector Search + Knowledge Assistant) as reference code and links, rather than provisioning a billed endpoint for you.
+The notebook runs end to end with no library installs. Step 10 covers the production path: how to point Agent Bricks Knowledge Assistant at the same Volume (with a runnable cell to query a built assistant), and Mosaic AI Vector Search index reference code, rather than provisioning a billed endpoint for you.
 
 ## Repo layout
 

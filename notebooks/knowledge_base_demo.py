@@ -30,12 +30,14 @@ dbutils.widgets.text("schema", "knowledge_base_demo", "2. Schema")
 dbutils.widgets.text("volume", "raw_docs", "3. Volume name")
 dbutils.widgets.text("embedding_endpoint", "databricks-gte-large-en", "4. Embedding endpoint")
 dbutils.widgets.text("chat_endpoint", "databricks-claude-opus-4-8", "5. Chat endpoint (for RAG)")
+dbutils.widgets.text("knowledge_assistant_endpoint", "", "6. Knowledge Assistant endpoint (optional)")
 
 CATALOG = dbutils.widgets.get("catalog").strip()
 SCHEMA = dbutils.widgets.get("schema").strip()
 VOLUME = dbutils.widgets.get("volume").strip()
 EMBEDDING_ENDPOINT = dbutils.widgets.get("embedding_endpoint").strip()
 CHAT_ENDPOINT = dbutils.widgets.get("chat_endpoint").strip()
+KA_ENDPOINT = dbutils.widgets.get("knowledge_assistant_endpoint").strip()
 
 VOLUME_PATH = f"/Volumes/{CATALOG}/{SCHEMA}/{VOLUME}"
 print(f"Knowledge base target : {CATALOG}.{SCHEMA}")
@@ -447,15 +449,80 @@ display(spark.sql(f"SHOW GRANTS ON VOLUME `{CATALOG}`.`{SCHEMA}`.`{VOLUME}`"))
 # MAGIC %md
 # MAGIC ## 10. Production path
 # MAGIC
-# MAGIC The in-notebook NumPy search is perfect for understanding the idea and for small corpora. For a real, always-on knowledge base, you swap the last mile for managed Databricks services. The bronze → silver → gold tables you just built are already the right inputs.
+# MAGIC The in-notebook NumPy search is perfect for understanding the idea and for small corpora. For a real, always-on knowledge base, you swap the last mile for managed Databricks services. The bronze → silver → gold tables (and the Volume) you just built are already the right inputs. Two routes: the no-code **Knowledge Assistant**, or the full-control **Vector Search + Agent Framework**.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ### 10a. Agent Bricks Knowledge Assistant (no code)
 # MAGIC
-# MAGIC **Option A — no code: [Knowledge Assistant (Agent Bricks)](https://docs.databricks.com/aws/en/generative-ai/agent-bricks/knowledge-assistant)**
-# MAGIC Point it straight at the Volume you filled in step 2 and it parses, indexes, and serves a cited Q&A bot for you. Supports `txt, pdf, md, ppt/pptx, doc/docx`. File sources don't auto-sync, so click **Sync** after you add or change files.
+# MAGIC [Knowledge Assistant](https://docs.databricks.com/aws/en/generative-ai/agent-bricks/knowledge-assistant) is the fastest way to ship a cited Q&A bot over the exact Volume this notebook filled. You point it at the volume and Databricks does the parsing, chunking, embedding, indexing, and serving for you, no pipeline to maintain. It deploys as a Model Serving agent endpoint you can query from anywhere.
 # MAGIC
-# MAGIC **Option B — full control: [Mosaic AI Vector Search](https://docs.databricks.com/aws/en/generative-ai/vector-search) + [Agent Framework](https://docs.databricks.com/aws/en/generative-ai/agent-framework/unstructured-retrieval-tools)**
-# MAGIC Build a managed vector index over the gold table. A *Delta Sync* index tracks the table for you: continuous mode keeps it current automatically; triggered mode re-syncs on demand or on a schedule, so you're not re-indexing by hand. Then wrap the index as a retrieval tool in the Agent Framework and deploy behind Model Serving with MLflow tracing.
+# MAGIC **Set it up against this demo's volume (UI, ~5 min of clicks + ingestion):**
+# MAGIC 1. Left nav → **Agents** → **Create Agent** → **Knowledge Assistant**.
+# MAGIC 2. Add a knowledge source, set **Type** = **Files in a Volume**.
+# MAGIC 3. **Source** = the volume you filled in step 2 of this notebook:
+# MAGIC    ```
+# MAGIC    /Volumes/<catalog>/<schema>/<volume>   (e.g. the VOLUME_PATH printed in cell 1)
+# MAGIC    ```
+# MAGIC 4. Give the source a **Name** and a short **Description** (helps the agent decide when to use it), then create the agent.
+# MAGIC 5. Whenever you add or change files in the volume, click **Sync** (file sources don't auto-sync; sync is incremental).
 # MAGIC
-# MAGIC The reference code below turns the gold table into a Delta Sync index. It's shown rather than run because a Vector Search endpoint is billed, always-on compute that takes a few minutes to provision. To use it: install the client (`%pip install databricks-vectorsearch` at the top of the notebook), then run it on a workspace where you're happy to create an endpoint.
+# MAGIC **Good to know:** supports `txt, pdf, md, ppt/pptx, doc/docx`; files > 50 MB are skipped; PDFs/Office docs > 500 pages are skipped (txt/md have no page limit); up to 10 knowledge sources per assistant; the initial build can take up to a few hours.
+# MAGIC
+# MAGIC **Prefer code?** On a recent `databricks-sdk` you can create it programmatically (preview). Shown for reference, ingestion still runs async:
+# MAGIC ```python
+# MAGIC from databricks.sdk import WorkspaceClient
+# MAGIC from databricks.sdk.service.knowledgeassistants import KnowledgeAssistant
+# MAGIC
+# MAGIC w = WorkspaceClient()
+# MAGIC ka = w.knowledge_assistants.create_knowledge_assistant(
+# MAGIC     knowledge_assistant=KnowledgeAssistant(
+# MAGIC         display_name="Acme Internal Help",
+# MAGIC         description="Answers questions from Acme's internal docs.",
+# MAGIC         instructions="Answer using the company docs and cite the source file.",
+# MAGIC     )
+# MAGIC )
+# MAGIC print(ka)   # add the Volume as a knowledge source in the UI, then Sync
+# MAGIC ```
+# MAGIC
+# MAGIC Once your assistant is built, paste its serving-endpoint name into the **`knowledge_assistant_endpoint`** widget at the top and run the next cell to query it live.
+
+# COMMAND ----------
+
+# Query a built Knowledge Assistant endpoint (a Model Serving "agent/v1/responses" agent).
+# Set the `knowledge_assistant_endpoint` widget to your KA endpoint name to run this live.
+# We call the serving endpoint's REST invocation directly so this works on any SDK version.
+def ask_knowledge_assistant(endpoint, question):
+    resp = w.api_client.do(
+        "POST", f"/serving-endpoints/{endpoint}/invocations",
+        body={"input": [{"role": "user", "content": question}]},
+    )
+    parts = []
+    for item in resp.get("output", []):
+        for c in item.get("content", []) or []:
+            if isinstance(c, dict) and c.get("type") in ("output_text", "text") and c.get("text"):
+                parts.append(c["text"])
+    return "\n".join(parts) if parts else str(resp)
+
+if not KA_ENDPOINT:
+    print("No Knowledge Assistant endpoint set. Build one in the UI (steps above), then put its "
+          "endpoint name in the 'knowledge_assistant_endpoint' widget and re-run this cell.")
+else:
+    for question in [
+        "How do I set up the VPN?",
+        "I'm a new hire, what should I do in my first week?",
+    ]:
+        print(f"Q: {question}\n{ask_knowledge_assistant(KA_ENDPOINT, question)}\n{'-'*80}")
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ### 10b. Vector Search + Agent Framework (full control)
+# MAGIC
+# MAGIC When you want to own the retrieval and the agent logic, build a managed vector index over the gold table with [Mosaic AI Vector Search](https://docs.databricks.com/aws/en/generative-ai/vector-search). A *Delta Sync* index tracks the table for you: continuous mode keeps it current automatically; triggered mode re-syncs on demand or on a schedule, so you're not re-indexing by hand. Then wrap the index as a retrieval tool in the [Agent Framework](https://docs.databricks.com/aws/en/generative-ai/agent-framework/unstructured-retrieval-tools) and deploy behind Model Serving with MLflow tracing.
+# MAGIC
+# MAGIC The reference code below turns the gold table into a Delta Sync index. It's shown rather than run because a Vector Search endpoint is billed, always-on compute that takes a few minutes to provision. To use it: install the client (`%pip install databricks-vectorsearch`), then run it on a workspace where you're happy to create an endpoint.
 # MAGIC
 # MAGIC ```python
 # MAGIC from databricks.vector_search.client import VectorSearchClient
